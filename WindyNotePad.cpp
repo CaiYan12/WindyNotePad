@@ -9,6 +9,7 @@
 #include <QCloseEvent>
 #include <QApplication> // <--- 确保包含这个
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 
 WindyNotePad::WindyNotePad(QWidget *parent)
     : QMainWindow(parent), m_settings(new QSettings("WindySoft", "WindyNotePad", this))
@@ -39,18 +40,51 @@ void WindyNotePad::setupUI()
 
     m_toolBar = addToolBar("Main Toolbar");
     m_toolBar->setMovable(false);
-    QAction *actOpen = m_toolBar->addAction("打开");
-    QAction *actSave = m_toolBar->addAction("保存");
-    QAction *actClose = m_toolBar->addAction("关闭");
+    QAction *actOpen = m_toolBar->addAction("打开 (Ctrl+O)");
+    actOpen->setShortcut(QKeySequence::Open);
+    QAction *actSave = m_toolBar->addAction("保存 (Ctrl+S)");
+    actSave->setShortcut(QKeySequence::Save);
+    QAction *actClose = m_toolBar->addAction("关闭 (Esc)");
+    actClose->setShortcut(Qt::Key_Escape);
     connect(actOpen, &QAction::triggered, this, &WindyNotePad::openFile);
     connect(actSave, &QAction::triggered, this, &WindyNotePad::saveFile);
     connect(actClose, &QAction::triggered, this, &WindyNotePad::closeCurrentFile);
 
     m_dock = new QDockWidget("最近文件", this);
+    QWidget *dockContainer = new QWidget();
+    QVBoxLayout *dockLayout = new QVBoxLayout(dockContainer);
+    dockLayout->setContentsMargins(0, 0, 0, 0);
+    dockLayout->setSpacing(0);
+
     m_recentList = new QListWidget();
-    m_dock->setWidget(m_recentList);
+    QPushButton *btnClearAll = new QPushButton("清除所有记录");
+    btnClearAll->setStyleSheet(
+        "QPushButton { color:#999; border:none; border-top:1px solid #3c3c3c; "
+        "padding:6px; background:transparent; }"
+        "QPushButton:hover { color:#ff6666; background:#2a1a1a; }");
+    btnClearAll->setCursor(Qt::PointingHandCursor);
+
+    dockLayout->addWidget(m_recentList, 1);
+    dockLayout->addWidget(btnClearAll);
+    m_dock->setWidget(dockContainer);
     m_dock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetClosable);
     addDockWidget(Qt::LeftDockWidgetArea, m_dock);
+
+    connect(btnClearAll, &QPushButton::clicked, this, [this]() {
+        if (m_recentFiles.isEmpty()) return;
+        if (m_recentFiles.contains(m_currentFile)) {
+            if (!maybeSave()) return;
+            m_textEdit->clear();
+            m_currentFile.clear();
+            m_labelFile->setText("未命名");
+            m_textEdit->document()->setModified(false);
+            m_modified = false;
+            setWindowTitle("Windy NotePad");
+        }
+        m_recentFiles.clear();
+        saveRecentFiles();
+        QTimer::singleShot(0, this, [this]() { loadRecentFiles(); });
+    });
 
     m_labelFile = new QLabel("未命名");
     m_labelChars = new QLabel("字符数: 0");
@@ -85,7 +119,8 @@ void WindyNotePad::applyDarkStyle()
         QToolBar { background-color: #333333; border: none; spacing: 6px; }
         QToolButton { 
             background-color: #3c3c3c; color: white; 
-            padding: 6px 12px; border-radius: 3px; 
+            padding: 6px 18px; border-radius: 3px; 
+            min-width: 80px;
         }
         QToolButton:hover { background-color: #4c4c4c; }
         QDockWidget { color: #cccccc; border: none; }
