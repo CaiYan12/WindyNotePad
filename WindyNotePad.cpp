@@ -1,0 +1,190 @@
+#include "WindyNotePad.h"
+#include <QFileDialog>
+#include <QFile>
+#include <QTextStream>
+#include <QMessageBox>
+#include <QDateTime>
+#include <QApplication> // <--- 确保包含这个
+
+WindyNotePad::WindyNotePad(QWidget *parent)
+    : QMainWindow(parent), m_settings(new QSettings("WindySoft", "WindyNotePad", this))
+{
+    setupUI();
+    applyDarkStyle();
+    loadRecentFiles();
+    
+    QTimer *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, &WindyNotePad::updateClock);
+    timer->start(1000);
+    updateClock();
+}
+
+WindyNotePad::~WindyNotePad() {}
+
+void WindyNotePad::setupUI()
+{
+    m_textEdit = new QPlainTextEdit(this);
+    setCentralWidget(m_textEdit);
+    connect(m_textEdit, &QPlainTextEdit::textChanged, this, &WindyNotePad::updateStatusBar);
+
+    m_toolBar = addToolBar("Main Toolbar");
+    m_toolBar->setMovable(false);
+    QAction *actOpen = m_toolBar->addAction("打开");
+    QAction *actSave = m_toolBar->addAction("保存");
+    connect(actOpen, &QAction::triggered, this, &WindyNotePad::openFile);
+    connect(actSave, &QAction::triggered, this, &WindyNotePad::saveFile);
+
+    m_dock = new QDockWidget("最近文件", this);
+    m_recentList = new QListWidget();
+    m_dock->setWidget(m_recentList);
+    addDockWidget(Qt::LeftDockWidgetArea, m_dock);
+    connect(m_recentList, &QListWidget::itemClicked, this, &WindyNotePad::onRecentFileClicked);
+
+    m_labelFile = new QLabel("未命名");
+    m_labelChars = new QLabel("字符数: 0");
+    m_labelEncoding = new QLabel("UTF-8");
+    m_labelTime = new QLabel();
+
+    // 修复 Qt6: 显式使用 statusBar() 指针
+    QStatusBar *bar = statusBar();
+    bar->addPermanentWidget(m_labelFile);
+    bar->addPermanentWidget(new QLabel("|"));
+    bar->addPermanentWidget(m_labelChars);
+    bar->addPermanentWidget(new QLabel("|"));
+    bar->addPermanentWidget(m_labelEncoding);
+    bar->addPermanentWidget(new QLabel("|"));
+    bar->addPermanentWidget(m_labelTime);
+
+    resize(1200, 800);
+    setWindowTitle("Windy NotePad");
+}
+
+void WindyNotePad::applyDarkStyle()
+{
+    QString darkCss = R"(
+        QMainWindow { background-color: #1e1e1e; }
+        QPlainTextEdit { 
+            background-color: #252526; 
+            color: #d4d4d4; 
+            font-family: "Consolas", "Courier New", monospace;
+            font-size: 14px;
+            border: none;
+        }
+        QToolBar { background-color: #333333; border: none; spacing: 6px; }
+        QToolButton { 
+            background-color: #3c3c3c; color: white; 
+            padding: 6px 12px; border-radius: 3px; 
+        }
+        QToolButton:hover { background-color: #4c4c4c; }
+        QDockWidget { color: #cccccc; border: none; }
+        QDockWidget::title { background-color: #333333; padding: 6px; }
+        QListWidget { 
+            background-color: #252526; color: #cccccc; 
+            border: none; outline: none;
+        }
+        QListWidget::item { padding: 5px; }
+        QListWidget::item:hover { background-color: #2a2d2e; }
+        QStatusBar { background-color: #007acc; color: white; }
+        QStatusBar::item { border: none; }
+    )";
+    
+    // 修复 Qt6: 使用 QApplication::instance() 或直接 this->style()
+    qApp->setStyleSheet(darkCss);
+}
+
+void WindyNotePad::openFile()
+{
+    QString path = QFileDialog::getOpenFileName(this, "打开文件", "", "所有文件 (*.*)");
+    if (path.isEmpty()) return;
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "错误", "无法打开文件");
+        return;
+    }
+
+    // 修复 Qt6: 不再需要 setCodec，默认 UTF-8
+    QTextStream in(&file);
+    m_textEdit->setPlainText(in.readAll());
+    file.close();
+
+    m_currentFile = path;
+    m_labelFile->setText(QFileInfo(path).fileName());
+    addToRecent(path);
+}
+
+void WindyNotePad::saveFile()
+{
+    QString path = m_currentFile;
+    if (path.isEmpty()) {
+        path = QFileDialog::getSaveFileName(this, "保存文件", "", "所有文件 (*.*)");
+    }
+    if (path.isEmpty()) return;
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "错误", "无法保存文件");
+        return;
+    }
+
+    // 修复 Qt6: 不再需要 setCodec
+    QTextStream out(&file);
+    out << m_textEdit->toPlainText();
+    file.close();
+
+    m_currentFile = path;
+    m_labelFile->setText(QFileInfo(path).fileName());
+    addToRecent(path);
+}
+
+void WindyNotePad::onRecentFileClicked(QListWidgetItem *item)
+{
+    QString path = item->data(Qt::UserRole).toString();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "错误", "文件已移动或删除");
+        return;
+    }
+    
+    QTextStream in(&file);
+    m_textEdit->setPlainText(in.readAll());
+    file.close();
+    
+    m_currentFile = path;
+    m_labelFile->setText(QFileInfo(path).fileName());
+}
+
+void WindyNotePad::updateStatusBar()
+{
+    m_labelChars->setText(QString("字符数: %1").arg(m_textEdit->toPlainText().length()));
+}
+
+void WindyNotePad::updateClock()
+{
+    m_labelTime->setText(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+}
+
+void WindyNotePad::loadRecentFiles()
+{
+    m_recentFiles = m_settings->value("recentFiles").toStringList();
+    m_recentList->clear();
+    for (const QString &path : m_recentFiles) {
+        QListWidgetItem *item = new QListWidgetItem(QFileInfo(path).fileName());
+        item->setData(Qt::UserRole, path);
+        m_recentList->addItem(item);
+    }
+}
+
+void WindyNotePad::saveRecentFiles()
+{
+    m_settings->setValue("recentFiles", m_recentFiles);
+}
+
+void WindyNotePad::addToRecent(const QString &path)
+{
+    m_recentFiles.removeAll(path);
+    m_recentFiles.prepend(path);
+    if (m_recentFiles.size() > MAX_RECENT) m_recentFiles.removeLast();
+    saveRecentFiles();
+    loadRecentFiles();
+}

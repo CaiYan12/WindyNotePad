@@ -1,0 +1,25 @@
+# Build output
+debug/
+release/
+*.zip
+
+# Qt build artifacts
+.qmake.stash
+Makefile
+Makefile.*
+moc_*.cpp
+moc_*.h
+ui_*.h
+qrc_*.cpp
+*.o
+*.obj
+*.exe
+
+# IDE
+.vscode/
+.vs/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
