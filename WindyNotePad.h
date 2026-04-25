@@ -32,6 +32,10 @@ private:
     void loadRecentFiles();    // 加载最近文件列表
     void saveRecentFiles();    // 保存最近文件列表
     void addToRecent(const QString &path); // 添加到最近列表
+    void removeFromRecent(const QString &path); // 从最近列表移除
+    bool maybeSave();          // 文件修改时提示保存，返回是否可继续
+    void closeCurrentFile();   // 关闭当前文件
+    void closeEvent(QCloseEvent *event) override; // 窗口关闭事件
 
     // 核心控件
     QPlainTextEdit *m_textEdit;
@@ -48,6 +52,7 @@ private:
     QSettings *m_settings;     // 配置存储
     QString m_currentFile;      // 当前文件路径
     QStringList m_recentFiles;  // 最近文件列表
+    bool m_modified = false;    // 当前文件是否已修改
     static const int MAX_RECENT = 10;
 };
 
